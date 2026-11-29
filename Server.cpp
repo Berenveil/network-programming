@@ -34,7 +34,7 @@ void HandleThread(SOCKET clientSocket) {
 
     std::string response;
     int result = checkAuth(username, password, response);
-    if (result != SOCKET_ERROR) {
+    if (result != 0) {
         std::cerr << "Не удалось зарегестировать пользователя: " << username << std::endl;
     }
 
