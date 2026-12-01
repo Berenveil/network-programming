@@ -1,7 +1,6 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
-#define FMT_HEADER_ONLY
-#include "fmt/format.h"
+#include "SQLite/sqlite3.h"
 #include <cstdio>
 #include <iostream>
 #include <string>
@@ -21,25 +20,33 @@ std::list<SOCKET> clients;
 static bool authenticateClient(SOCKET socket, std::string& username) {
     for (;;) {
         std::string request;
-        char ch;
-        while (true) {
+        for (;;) {
+            char ch;
             if (recv(socket, &ch, 1, 0) != 1) return false;
             if (ch == '\n') break;
-            if (request.size() >= 4095) return false;
+            if (request.size() == 4095) return false;
             request += ch;
+        }
+        const auto pos = request.find(':');
+        if (pos == std::string::npos || pos == 0 ||
+            pos + 1 == request.size() || request.find('\0') != std::string::npos) {
+            return false;
+        }
+
+        username = request.substr(0, pos);
+        const std::string password = request.substr(pos + 1);
+        std::string response;
+        int result = checkAuth(username, password, response);
+        if (result == SQLITE_NOTFOUND) {
+            if (send(socket, "U", 1, 0) != 1) return false;
+            char choice;
+            if (recv(socket, &choice, 1, 0) != 1 || choice != 'R') return false;
+            result = registerUser(username, password, response);
         }
 
         char status = '-';
-        auto pos = request.find(':');
-        if (pos != std::string::npos && pos > 0 && pos + 1 < request.size()) {
-            username = request.substr(0, pos);
-            std::string response;
-            int result = checkAuth(username, request.substr(pos + 1), response);
-            if (result == 0) status = '+';
-            else if (response == "Неверный пароль!") status = 'P';
-            else if (response == "Пользователь не найден") status = 'U';
-        }
-
+        if (result == SQLITE_OK) status = '+';
+        else if (result == SQLITE_AUTH) status = 'P';
         if (send(socket, &status, 1, 0) != 1) return false;
         if (status != 'P') return status == '+';
     }
@@ -51,22 +58,20 @@ void HandleThread(SOCKET clientSocket) {
         closesocket(clientSocket);
         return;
     }
-
     {
         std::lock_guard<std::mutex> lock(outputMutex);
         clients.push_back(clientSocket);
-        fmt::print("Клиент: {} подключился\n", username);
-        std::fflush(stdout);
+        std::cout << "Клиент: " << username << " подключился\n";
     }
 
     char buffer[4096];
-    int bytesReceived = 0;
+    int bytesReceived;
     do {
         bytesReceived = recv(clientSocket, buffer, sizeof(buffer) - 1, 0);
         if (bytesReceived > 0) {
             buffer[bytesReceived] = '\0';
             std::lock_guard<std::mutex> lock(outputMutex);
-            fmt::print("[{}]: {}\n", username, buffer);
+            std::cout << "[" << username << "]: " << buffer << "\n";
             std::fflush(stdout);
             // Отправка ответа
             std::string response = "Получен ответ от сервера: ";
@@ -75,22 +80,22 @@ void HandleThread(SOCKET clientSocket) {
                 if (client == clientSocket) {
                     continue;
                 }
-                int sendResult = send(client, response.c_str(), static_cast<int>(response.size()), 0);
+                int sendResult = send(client, response.data(), static_cast<int>(response.size()), 0);
                 if (sendResult == SOCKET_ERROR) {
-                    fmt::print("Send failed {}\n", WSAGetLastError());
+                    std::cerr << "Send failed " << WSAGetLastError() << "\n";
                     std::fflush(stdout);
                 }
             }
         }
         else if (bytesReceived == 0) {
             std::lock_guard<std::mutex> lock(outputMutex);
-            fmt::print("Клиент отключился\n");
+            std::cout << "Клиент отключился\n";
             clients.remove(clientSocket);
             closesocket(clientSocket);
         }
         else {
             std::lock_guard<std::mutex> lock(outputMutex);
-            fmt::print("Клиент отключился\n");
+            std::cout << "Клиент отключился\n";
             clients.remove(clientSocket);
             closesocket(clientSocket);
         }
@@ -151,7 +156,7 @@ int main() {
         return 0;
     }
 
-    fmt::print("Server is listening on port {}\n", PORT);
+    std::cout << "Server is listening on port " << PORT << "\n";
 
     while (true) {
         SOCKET clientSocket = accept(serverSocket, nullptr, nullptr);
@@ -166,6 +171,6 @@ int main() {
 
     WSACleanup();
 
-    fmt::print("Server closed\n");
+    std::cout << "Server closed\n";
     return 0;
 }
