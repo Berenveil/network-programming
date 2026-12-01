@@ -68,7 +68,19 @@ static bool loginWithPassword(SOCKET socket, const std::string& username) {
             continue;
         }
         if (status == 'U') {
-            std::cerr << "Пользователь не найден.\n";
+            std::cout << "Имя свободно. Создать аккаунт «" << username
+                      << "» с введённым паролем? (1 — да, Enter — отмена): ";
+            std::string choice;
+            if (!std::getline(std::cin, choice) || choice != "1") return false;
+            if (send(socket, "R", 1, 0) != 1 || recv(socket, &status, 1, 0) != 1) {
+                std::cerr << "Соединение прервалось во время регистрации.\n";
+                return false;
+            }
+            if (status == '+') {
+                std::cout << "Аккаунт создан. Вы вошли в чат!\n";
+                return true;
+            }
+            std::cerr << "Не удалось создать аккаунт.\n";
         } else {
             std::cerr << "Не удалось выполнить вход.\n";
         }
@@ -114,6 +126,10 @@ int main() {
             closesocket(listenSocket);
             WSACleanup();
             return 1;
+        }
+        if (username.find(':') != std::string::npos) {
+            std::cout << "Двоеточие в имени использовать нельзя.\n";
+            username.clear();
         }
     } while (username.empty());
 
