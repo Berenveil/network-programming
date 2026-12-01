@@ -82,7 +82,7 @@ int checkAuth(const std::string& username, const std::string& password, std::str
         sqlite3_finalize(stmt);
         if (result == SQLITE_DONE) {
             response = "Пользователь не найден";
-            return SQLITE_AUTH;
+            return SQLITE_NOTFOUND;
         }
         response = "Не удалось найти пользователя в базе.";
         return result;
